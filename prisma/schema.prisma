@@ -1,0 +1,248 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// AUTH MODELS (NextAuth.js v5)
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model User {
+  id             String    @id @default(cuid())
+  name           String?
+  email          String?   @unique
+  emailVerified  DateTime?
+  image          String?
+  hashedPassword String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  accounts     Account[]
+  sessions     Session[]
+  properties   Property[]
+  reservations Reservation[]
+  reviews      Review[]
+  favorites    Favorite[]
+
+  stripeCustomerId String? @unique
+  stripeAccountId  String? @unique
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// PROPERTY MODELS
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+enum PropertyType {
+  HOUSE
+  APARTMENT
+  CABIN
+  VILLA
+  LOFT
+  STUDIO
+  PENTHOUSE
+  COTTAGE
+  TOWNHOUSE
+}
+
+model Property {
+  id          String       @id @default(cuid())
+  title       String
+  description String       @db.Text
+  type        PropertyType
+  price       Int          // Price in cents (for precision)
+  cleaningFee Int          @default(0)
+  serviceFee  Int          @default(0)
+
+  // Location
+  country     String
+  state       String?
+  city        String
+  address     String
+  zipCode     String?
+  latitude    Float
+  longitude   Float
+
+  // Details
+  guests      Int          @default(1)
+  bedrooms    Int          @default(1)
+  beds        Int          @default(1)
+  bathrooms   Int          @default(1)
+
+  // Media
+  images      PropertyImage[]
+
+  // Amenities
+  amenities   String[]     // Array of amenity slugs
+
+  // Status
+  isPublished Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  // Relations
+  hostId       String
+  host         User          @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  reservations Reservation[]
+  reviews      Review[]
+  favorites    Favorite[]
+  availability Availability[]
+
+  @@index([hostId])
+  @@index([country, city])
+  @@index([type])
+  @@index([price])
+  @@index([latitude, longitude])
+  @@map("properties")
+}
+
+model PropertyImage {
+  id         String   @id @default(cuid())
+  url        String
+  key        String   // Storage key for deletion
+  altText    String?
+  order      Int      @default(0)
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@map("property_images")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// AVAILABILITY & RESERVATIONS
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Availability {
+  id         String   @id @default(cuid())
+  date       DateTime @db.Date
+  isBlocked  Boolean  @default(false)
+  customPrice Int?    // Override price for this date (in cents)
+
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, date])
+  @@index([propertyId, date])
+  @@map("availability")
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  REFUNDED
+}
+
+model Reservation {
+  id            String            @id @default(cuid())
+  startDate     DateTime          @db.Date
+  endDate       DateTime          @db.Date
+  totalPrice    Int               // Total in cents
+  nightlyPrice  Int               // Per night in cents
+  cleaningFee   Int               @default(0)
+  serviceFee    Int               @default(0)
+  nights        Int
+  guests        Int               @default(1)
+  status        ReservationStatus @default(PENDING)
+
+  // Stripe
+  stripePaymentIntentId String? @unique
+  stripeSessionId       String? @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([propertyId])
+  @@index([startDate, endDate])
+  @@index([status])
+  @@map("reservations")
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// REVIEWS & FAVORITES
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+model Review {
+  id        String   @id @default(cuid())
+  rating    Int      // 1-5
+  comment   String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, propertyId])
+  @@index([propertyId])
+  @@map("reviews")
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  propertyId String
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, propertyId])
+  @@index([userId])
+  @@map("favorites")
+}
